@@ -1,506 +1,140 @@
-# FinUnity Server API 接口文档
-
-版本：`v1`  
-协议版本：OpenAPI 3.1  
-Base URL：`https://<专属域名>/api/v1`  
-本地联调：`http://127.0.0.1:8000/api/v1`
-
-完整的机器可读契约见项目根目录 [openapi.json](../openapi.json)。启动服务后也可访问 `/docs` 和 `/openapi.json`。
-
-## 1. 通用协议
-
-### 1.1 请求头
-
-| 请求头 | 必填 | 说明 |
-| --- | --- | --- |
-| `Authorization` | 业务接口必填 | `Bearer <access_token>` |
-| `Content-Type` | 是 | JSON 使用 `application/json`；图片使用 `multipart/form-data` |
-| `X-Request-ID` | 建议 | 客户端链路 ID；服务端原样返回，缺失时自动生成 |
-| `Accept-Language` | 否 | 推荐 `zh-CN` |
-| `Idempotency-Key` | 任务类接口建议 | 业务幂等键；聚合同步和 OCR 另有必填客户端请求 ID |
-
-以下接口不需要 Bearer Token：
-
-- `POST /auth/session`
-- `POST /auth/session:refresh`
-- `GET /health/live`
-- `GET /health/ready`
-
-### 1.2 数据格式
-
-- 日期：`YYYY-MM-DD`
-- 时间：RFC 3339 UTC，例如 `2026-08-30T11:20:30Z`
-- 金额、价格、数量、净值、汇率和比例：十进制字符串
-- 未知值：`null`，不使用 `0`、空串、`NaN` 或 `Infinity`
-- 币种：ISO 4217 大写三位码
-- 市场：优先使用 MIC，例如 `XSHG`、`XSHE`、`XHKG`、`XNAS`、`XNYS`
-
-### 1.3 成功包络
-
-```json
-{
-  "request_id": "req_01J6ABCD",
-  "data": {},
-  "warnings": [],
-  "partial": false,
-  "server_time": "2026-08-30T11:20:30Z"
-}
-```
-
-批量接口部分失败时仍返回 HTTP 200，并设置 `partial=true`。失败项目包含自己的 `status` 和 `error`，成功项目不会被丢弃。
-
-### 1.4 错误包络
-
-```json
-{
-  "request_id": "req_01J6ABCD",
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "请求字段或格式错误",
-    "retryable": false,
-    "retry_after_seconds": null,
-    "details": []
-  },
-  "server_time": "2026-08-30T11:20:30Z"
-}
-```
-
-详细错误码及 Android 处理建议见 [error-codes.md](error-codes.md)。
-
-## 2. 接口总览
-
-| 能力 | 方法 | 路径 |
-| --- | --- | --- |
-| 创建会话 | POST | `/auth/session` |
-| 刷新会话 | POST | `/auth/session:refresh` |
-| 账户列表/保存/归档 | GET/POST | `/accounts`、`/accounts/{id}:archive` |
-| 持仓列表/批量保存/归档 | GET/POST | `/holdings`、`/holdings:batch-upsert`、`/holdings/{id}:archive` |
-| 流水列表/批量保存/归档 | GET/POST | `/transactions`、`/transactions:batch-upsert`、`/transactions/{id}:archive` |
-| 账本汇总 | GET | `/ledger/summary?month=YYYY-MM` |
-| 客户端配置 | GET | `/app/config` |
-| 证券搜索 | GET | `/instruments/search` |
-| 证券批量解析 | POST | `/instruments/resolve` |
-| 资产聚合同步 | POST | `/market/sync` |
-| 批量行情 | POST | `/market/quotes/batch` |
-| 基金净值 | POST | `/funds/nav/batch` |
-| 基金详情 | GET | `/funds/{fund_code}` |
-| 批量汇率 | POST | `/fx/rates/batch` |
-| 持仓截图解析 | POST | `/ocr/holdings:parse` |
-| OCR 识别记录 | GET | `/ocr/documents` |
-| 归档 OCR 文档 | POST | `/ocr/documents/{document_id}:archive` |
-| 历史行情/净值 | GET | `/market/history` |
-| 批量市场指标 | POST | `/market/metrics/batch` |
-| 公司行动 | GET | `/corporate-actions` |
-| 数据能力状态 | GET | `/status` |
-| 存活检查 | GET | `/health/live`（不带 `/api/v1`） |
-| 就绪检查 | GET | `/health/ready`（不带 `/api/v1`） |
-
-账户的 `opening_balance` 是建账时点的现金余额。账本汇总按账户币种分别计算现金、持仓成本、市值和浮动盈亏；只有主币种进入 `base`，其他币种列在 `excluded_currencies`，绝不按 1:1 混算。`TRANSFER` 必须提供 `to_account_id`，且当前仅允许同币种账户间转账。持仓和流水的批量保存为原子操作：任一条冲突时整批回滚。
-
-## 3. 客户端会话
-
-### 3.1 创建匿名会话
-
-`POST /auth/session`
-
-请求：
-
-```json
-{
-  "installation_id": "android-installation-uuid",
-  "platform": "ANDROID",
-  "app_version": "1.0.0",
-  "version_code": 1,
-  "device_locale": "zh-CN",
-  "integrity_token": null
-}
-```
-
-`installation_id` 只标识当前安装实例，不是用户身份。
-
-响应 `data`：
-
-```json
-{
-  "access_token": "short-lived-token",
-  "token_type": "Bearer",
-  "expires_in_seconds": 3600,
-  "refresh_token": "rotating-refresh-token",
-  "refresh_expires_in_seconds": 2592000
-}
-```
-
-### 3.2 刷新会话
-
-`POST /auth/session:refresh`
-
-```json
-{"refresh_token":"rotating-refresh-token"}
-```
-
-成功响应字段与创建会话一致。Refresh Token 采用轮换机制：成功使用后旧 Token 立即失效，再次使用返回 `REFRESH_TOKEN_INVALID`。
-
-### 3.3 客户端配置
-
-`GET /app/config?platform=ANDROID&version_code=1`
-
-响应包含：
-
-- `minimum_supported_version_code`
-- `latest_version_code`
-- `maintenance`
-- `features`
-- `limits`
-- `privacy_policy_url`
-
-## 4. 证券主数据
-
-### 4.1 搜索证券
-
-`GET /instruments/search`
-
-查询参数：
-
-| 参数 | 必填 | 说明 |
-| --- | --- | --- |
-| `q` | 是 | 名称、简称或代码 |
-| `types` | 否 | 逗号分隔：`STOCK,ETF,FUND` |
-| `markets` | 否 | 逗号分隔的 MIC |
-| `limit` | 否 | 1～100，默认 20 |
-| `cursor` | 否 | 分页游标 |
-
-响应 `data`：
-
-```json
-{
-  "items": [
-    {
-      "instrument_id": "XSHG:600519",
-      "symbol": "600519",
-      "canonical_symbol": "600519.SS",
-      "name": "贵州茅台",
-      "short_name": "贵州茅台",
-      "type": "STOCK",
-      "market": "XSHG",
-      "currency": "CNY",
-      "status": "ACTIVE",
-      "aliases": ["600519.SH", "600519.SS"],
-      "fund_code": null
-    }
-  ],
-  "next_cursor": null
-}
-```
-
-### 4.2 批量解析代码
-
-`POST /instruments/resolve`
-
-单批最多 100 项。
-
-```json
-{
-  "queries": [
-    {
-      "client_ref": "asset-1",
-      "text": "600519",
-      "type_hint": "STOCK",
-      "market_hint": "XSHG"
-    },
-    {
-      "client_ref": "asset-2",
-      "text": "00700.HK"
-    }
-  ]
-}
-```
-
-状态：`RESOLVED / AMBIGUOUS / NOT_FOUND / INVALID`。歧义结果会返回 `candidates`，不会静默猜测。
-
-## 5. 市场数据
-
-### 5.1 聚合资产同步
-
-`POST /market/sync`
-
-单批最多 100 个资产、20 个货币对。相同 `client_request_id` 和相同请求内容返回相同业务结果；相同 ID 但请求内容不同返回 HTTP 409 `IDEMPOTENCY_CONFLICT`。
-
-```json
-{
-  "client_request_id": "sync-android-uuid",
-  "base_currency": "CNY",
-  "instruments": [
-    {
-      "client_ref": "record-1",
-      "instrument_id": "XSHG:600519",
-      "input_code": "600519.SS",
-      "asset_type": "STOCK"
-    },
-    {
-      "client_ref": "record-2",
-      "instrument_id": "CNFUND:000001",
-      "input_code": "000001",
-      "asset_type": "FUND"
-    }
-  ],
-  "fx_pairs": [
-    {"client_ref": "fx-usd-cny", "base": "USD", "quote": "CNY"}
-  ],
-  "include": ["LATEST_VALUE", "PREVIOUS_CLOSE", "BASIC_METADATA"],
-  "allow_delayed": true
-}
-```
-
-资产单项响应：
-
-```json
-{
-  "client_ref": "record-1",
-  "status": "OK",
-  "instrument": {
-    "instrument_id": "XSHG:600519",
-    "canonical_symbol": "600519.SS",
-    "name": "贵州茅台",
-    "type": "STOCK",
-    "market": "XSHG",
-    "currency": "CNY"
-  },
-  "value": {
-    "value_type": "MARKET_PRICE",
-    "current": "1418.01",
-    "previous_close": "1402.50",
-    "value_date": "2026-08-28",
-    "source_time": "2026-08-28T20:00:00Z",
-    "received_at": "2026-08-28T20:00:00Z",
-    "quality": "STALE",
-    "delay_seconds": null,
-    "source": "finunity-reference-data"
-  },
-  "error": null
-}
-```
-
-### 5.2 批量股票/ETF 行情
-
-`POST /market/quotes/batch`
-
-```json
-{
-  "instrument_ids": ["XNAS:AAPL", "XSHG:600519"],
-  "fields": ["LAST", "PREVIOUS_CLOSE", "OHLC", "VOLUME"]
-}
-```
-
-每项返回 `last/previous_close/open/high/low/volume/currency/market_status/source_time/quality/source`。
-
-`market_status`：`PRE_OPEN / OPEN / LUNCH_BREAK / CLOSED / SUSPENDED / UNKNOWN`。  
-`quality`：`REALTIME / DELAYED / EOD / STALE / FALLBACK`。
-
-### 5.3 历史行情或净值
-
-`GET /market/history?instrument_id=XNAS:AAPL&start_date=2026-01-01&end_date=2026-08-30&interval=1d&adjustment=TOTAL_RETURN`
-
-`adjustment`：`NONE / SPLIT_ADJUSTED / TOTAL_RETURN`。响应回显复权方式并返回 `items` 和 `next_cursor`。
-
-### 5.4 批量市场指标
-
-`POST /market/metrics/batch`
-
-```json
-{"instrument_ids":["XSHE:159919"]}
-```
-
-返回 `pe_ttm/pb/dividend_yield/market_price/iopv_or_nav/premium_rate/purchase_status/purchase_limit/source/quality`。未知或不适用的指标为 `null`。
-
-### 5.5 公司行动
-
-`GET /corporate-actions?instrument_id=XNAS:AAPL&since=2025-01-01`
-
-返回事实事件列表和分页游标。事件类型包括分红、拆股、配股、代码变更和退市等；服务端不会修改客户端持仓。
-
-## 6. 基金
-
-### 6.1 批量基金净值
-
-`POST /funds/nav/batch`
-
-```json
-{
-  "funds": [
-    {
-      "client_ref": "fund-1",
-      "instrument_id": "CNFUND:000001",
-      "fund_code": "000001"
-    }
-  ],
-  "as_of_date": "2026-08-28",
-  "include_estimate": true
-}
-```
-
-每项返回 `unit_nav/accumulated_nav/previous_unit_nav/nav_date/value_type/source_time/received_at/source`。正式净值不会被同一净值日的估值覆盖。
-
-### 6.2 基金详情
-
-`GET /funds/{fund_code}`
-
-返回基金主数据、类型、QDII/场内属性、申购状态、限购信息、建议分类、来源及数据日期。
-
-## 7. 汇率
-
-### 7.1 批量汇率
-
-`POST /fx/rates/batch`
-
-```json
-{
-  "pairs": [
-    {"client_ref": "usd-cny", "base": "USD", "quote": "CNY"},
-    {"client_ref": "hkd-cny", "base": "HKD", "quote": "CNY"}
-  ],
-  "rate_type": "MID"
-}
-```
-
-`rate_type` 支持 `MID / CLOSE`。同币种换算应由客户端本地使用 `1`；服务端拒绝同币种请求。找不到汇率时返回单项失败和 `rate=null`，绝不按 1:1 回退。
-
-## 8. OCR 持仓解析
-
-### 8.1 解析持仓截图
-
-`POST /ocr/holdings:parse`  
-`Content-Type: multipart/form-data`
-
-| 字段 | 必填 | 说明 |
-| --- | --- | --- |
-| `image` | 是 | JPEG、PNG 或 WebP；最大 10 MB、20 MP，最小 480×480 |
-| `client_request_id` | 是 | 客户端请求 ID |
-| `locale` | 否 | 默认 `zh-CN` |
-| `default_currency` | 否 | ISO 4217 币种提示，不覆盖图片事实 |
-| `broker_hint` | 否 | 券商或基金 App 提示 |
-| `parse_mode` | 是 | 当前固定为 `HOLDINGS` |
-
-相同 `client_request_id + image_sha256` 重复提交返回同一解析结果。
-
-响应 `data`：
-
-```json
-{
-  "document_id": "doc_ephemeral_01",
-  "document_type": "HOLDINGS",
-  "image_sha256": "sha256-hex",
-  "broker": {"name": "某券商", "confidence": 0.8},
-  "as_of_date": "2026-08-28",
-  "rows": [
-    {
-      "row_id": "row-1",
-      "raw_text": null,
-      "name": "贵州茅台",
-      "security_code": {
-        "raw": "600519",
-        "normalized": "600519.SS",
-        "instrument_id": "XSHG:600519",
-        "market": "XSHG",
-        "status": "RESOLVED",
-        "confidence": 0.99,
-        "candidates": [],
-        "needs_confirmation": false
-      },
-      "asset_type": "STOCK",
-      "quantity": "100",
-      "current_price": "1418.01",
-      "market_value": "141801.00",
-      "total_cost": null,
-      "currency": "CNY",
-      "confidence": 0.96,
-      "field_confidence": {},
-      "review_reasons": ["截图未明确显示持仓成本"],
-      "bounding_box": null
-    }
-  ],
-  "unparsed_blocks": [],
-  "warnings": []
-}
-```
-
-成本缺失时 `total_cost=null`。市值和数量乘价格偏差超过 1% 时加入 `VALUE_MISMATCH`。证券代码无法唯一解析时要求客户端确认。
-
-### 8.2 删除 OCR 文档
-
-`POST /ocr/documents/{document_id}:archive`
-
-```json
-{"deleted":true}
-```
-
-删除关联的解析缓存和可识别派生数据。当前实现不将原始图片写入本地磁盘。
-
-## 9. 服务状态
-
-### 9.1 数据能力状态
-
-`GET /status`
-
-返回整体状态、`stock_quotes/fund_nav/fx/ocr/history` 能力状态和当前事件，不暴露内部 URL、密钥或数据库信息。
-
-### 9.2 存活检查
-
-`GET /health/live`
-
-只表示进程存活，不访问上游。
-
-### 9.3 就绪检查
-
-`GET /health/ready`
-
-检查服务是否可以接收请求。生产接入数据库和缓存后，应在此加入关键依赖检查。
-
-## 10. HTTP 状态码
-
-| HTTP | 含义 |
-| ---: | --- |
-| 200 | 成功；批量部分失败也返回 200 |
-| 400 | 请求字段或格式错误 |
-| 401 | Token 缺失、无效或过期 |
-| 403 | 客户端无权限或完整性失败 |
-| 404 | 单资源不存在 |
-| 409 | 幂等键或资源状态冲突 |
-| 413 | 图片或批量请求过大 |
-| 415 | 不支持的媒体格式 |
-| 422 | 图片有效但无法解析持仓，或业务校验失败 |
-| 429 | 限流；客户端遵守 `Retry-After` |
-| 500/502/503/504 | 服务或上游错误，按 `retryable` 决定是否重试 |
-
-批量单项状态：`OK / NOT_FOUND / INVALID / AMBIGUOUS / STALE / RATE_LIMITED / PROVIDER_ERROR`。
-
-## 11. 当前联调数据说明
-
-当前 `ReferenceDataProvider` 是可复现的 Mock/联调提供器，包含 `600519.SS`、`159919.SZ`、`00700.HK`、`AAPL`、`BRK.B`、基金样本以及 `USD/CNY`、`HKD/CNY`。返回数据标记为 `STALE`，聚合同步响应带有 `REFERENCE_DATA` 警告。
-
-这些数值不是实时行情，不得用于生产交易决策。正式部署前必须替换为具有商用许可的数据源，并将 Refresh Token、幂等结果及 OCR 元数据从进程内存迁移到带 TTL 的持久化存储。
-# Web 账本快照与每日价格更新（2026-09-05）
-
-`GET /api/v1/ledger/summary?month=YYYY-MM` 为 Web 统一读取入口，Bearer 用户鉴权。月份只筛选流水统计，资产是当前值。响应 `data` 保留原有 base/by_currency/accounts，并增加：
-
-- records：同一 SQLite 读事务取得的 accounts、holdings、transactions。
-- holdings 的 market_value_minor、cost_minor、unrealized_profit_minor、valuation_status；盈亏在缺成本时为 null，缺价格时以成本估算。
-- goals：目标比例和版本。
-- allocation：含现金的主币种配置，各项 value、share_pct、target_pct、deviation_pct；负现金或零资产时 valid=false，比例/评分为 null。
-- categories：主币种所选月份的流水分类金额。
-- generated_at 与 price_refresh：快照生成时间及最近行情任务状态。
-
-`POST /api/v1/holdings:refresh` 无请求体，仅刷新已登录用户的持仓。返回 status（unconfigured/pending/success/partial/failed）、updated_count、unavailable_count、attempted_at、run_date。未配置不会写入参考行情。前端完成后重新取得账本快照。版本随价格写入递增，旧版本编辑继续返回 409。
-
-后台在北京时间 `HOLDING_PRICES_HOUR`（默认 18）之后按小时检查；当天收盘后成功即不再重复，失败下次重试。服务必须常驻。配置 `HOLDING_PRICES_URL` 为真实行情适配器，`HOLDING_PRICES_TOKEN` 可选，只存服务端。适配器接收 POST JSON：
+# FinUnity HTTP API v1
+
+本页按服务端当前注册的 **47 个 HTTP 操作**（44 个业务操作、3 个运维探针）编写。业务路径省略 `/api/v1` 前缀，健康探针使用完整路径。联调可用 `http://127.0.0.1:8000`。开发环境提供 `/docs`、`/redoc`、`/openapi.json`，生产关闭这三个文档入口。请求字段的完整机器约束见 [OpenAPI 3.1](../openapi.json)，合并和退役建议见 [接口审计](API_AUDIT.md)。
+
+## 调用约定
+
+- **公开**入口无需 Access Token。**会话**入口接受 Android 匿名安装或已登录用户的 `Authorization: Bearer <access_token>`。**用户**入口要求登录用户的 Bearer，业务资源按用户隔离。
+- 表中请求字段默认必填，`?` 表示可省略。POST 带请求体时默认用 JSON，截图识别使用 multipart。路径、查询、表单字段另行注明。
+- 除健康探针外，表中的响应字段均位于 `data`。成功包络还有 `request_id`、`warnings`、`partial`、`server_time`。部分成功可返回 HTTP 200，按接口检查单项状态或 OCR 复核字段。可传 `X-Request-ID`，服务端回传该头。
+- 业务错误包络为 `request_id`、`error {code, message, retryable, retry_after_seconds, details}`、`server_time`。请求模型校验失败实际返回 400 `VALIDATION_ERROR`，业务校验可返回 422。401 需检查会话，409 需区分版本冲突与幂等冲突，429 按存在的 `Retry-After` 退避。详见 [错误码](error-codes.md)。未注册路由等框架错误可能只返回 `detail`。
+- 行情、净值和汇率通常为十进制字符串，日期用 `YYYY-MM-DD`。Web 账本的 `*_minor` 为金额乘 100 的整数，部分持仓数量及价格字段为 JSON 数字。未知值按字段约定用 `null`，客户端应保留数据来源及时间。
+- 批量账本写入与导入用请求体的 `client_request_id` 做幂等，最多 100 字符。记录更新传读取时得到的 `version`，归档要求 `version ≥ 1`。账本批量写入原子提交，版本冲突时应先重读。幂等范围与有效期以各接口说明为准。
+
+## 会话与账户安全
+
+共有 **16** 个操作，本节包含登录、会话续期和账号生命周期。
+
+| 操作 | 鉴权 | 业务用途 | 请求 | 响应 |
+| --- | --- | --- | --- | --- |
+| `POST /auth/session` | 公开 | Android 获取匿名安装会话，用于行情、证券搜索和 OCR | `installation_id` 8–200 字符、`platform=ANDROID`、`app_version` 1–30 字符、正整数 `version_code`、`device_locale?` 默认 `zh-CN`、`integrity_token?` 预留 | 会话令牌；维护中 503，安装/IP/全站超限 429 |
+| `POST /auth/session:refresh` | 公开 | 为 Web 用户或 Android 安装续期 | `refresh_token` 20–1000 字符 | 新会话令牌；成功后旧 Refresh Token 失效，重放返回 401 |
+| `GET /auth/config` | 公开 | Web 登录页发现邮箱验证码开关及 OCR 配置开关 | 无 | `email_auth_enabled, ocr_enabled` 布尔值 |
+| `POST /auth/register` | 公开 | 创建用户名密码账号 | `username, password, password_confirmation, accept_privacy=true, accept_terms=true, display_name?` | 会话令牌、`user`、一次性展示的 `recovery_code`；用户名重复 409 |
+| `POST /auth/password/login` | 公开 | 用户名密码登录，也支持旧邮箱密码账号迁移 | `username` 或 `email` 二选一、`password, client_request_id` | 会话令牌、`user`；迁移需求见 `user.requires_username` |
+| `POST /auth/recovery/reset` | 公开 | 用恢复码找回账号 | `username, recovery_code`（16–200 字符）、`password, password_confirmation` | 会话令牌、`user`、新 `recovery_code`；轮换恢复码并吊销旧会话 |
+| `POST /auth/email/code` | 公开，邮箱开关 | 发送邮箱注册、登录或重置验证码 | `email, purpose` 为 `REGISTER / LOGIN / PASSWORD_RESET`，`locale?` 默认 `zh-CN` | `expires_in`（秒），开发暴露开关开启时有 `dev_code` |
+| `POST /auth/email/register` | 公开，邮箱开关 | 通过邮箱验证码创建兼容账号 | `email, code, client_request_id, display_name?, password?` | 会话令牌、`user`；消费 `REGISTER` 验证码 |
+| `POST /auth/login` | 公开，邮箱开关 | 已有邮箱账号通过验证码登录 | `email, code, client_request_id`；兼容模型还接受 `display_name?, password?`，登录忽略两者 | 会话令牌、`user`；消费 `LOGIN` 验证码 |
+| `POST /auth/password/set` | 公开，邮箱开关 | 通过邮箱验证码首次设置或重置密码 | `email, code, password, client_request_id` | 会话令牌、`user`；消费 `PASSWORD_RESET` 验证码并替换旧凭据 |
+| `POST /auth/logout` | 用户 | 退出登录 | 无 | `logged_out=true, user_id`；撤销当前 Access Token 和该用户的 Refresh 会话 |
+| `POST /me/password/change` | 用户 | 登录后验证旧密码并修改密码 | `old_password, password, password_confirmation` | 新会话令牌、`user`；吊销旧会话 |
+| `POST /me/recovery/regenerate` | 用户 | 登录后验证密码并轮换恢复码 | `password` | 新会话令牌、`user, recovery_code`；吊销旧会话 |
+| `POST /me/username` | 用户 | 已有邮箱账号补设用户名 | `username, password` | 会话令牌、`user, recovery_code`；用户名已设或被占用返回 409 |
+| `POST /me:delete` | 用户 | 密码确认后注销账号并删除当前库中的用户业务数据 | `password` | `deleted=true`；旧会话失效 |
+| `GET /me/export` | 用户 | 下载用户账本数据 | 无 | `exported_at, format_version, accounts, holdings, transactions`；按存储形态导出，包含归档记录 |
+
+会话令牌包括 `access_token, token_type, expires_in_seconds, refresh_token, refresh_expires_in_seconds`。`user` 包含 `user_id, email, username, requires_username, display_name, language, base_currency, preferences_version`。新用户名 3–32 位，允许字母、数字、下划线、短横线，服务端转小写并限制系统保留名称。密码 8–128 字符，新密码确认字段必须一致。邮件验证码为 6 位数字，四个邮件开关入口默认返回 404。登录类接口中传入的 `client_request_id` 是兼容字段，重试仍可能消费验证码或签发新会话。
+
+## 用户设置
+
+| 操作 | 鉴权 | 业务用途 | 请求 | 响应 |
+| --- | --- | --- | --- | --- |
+| `GET /me` | 用户 | 恢复登录态并取得用户资料及偏好版本 | 无 | `user` 对象 |
+| `POST /me/profile` | 用户 | 更新或清空显示名 | `display_name` 字符串，最多 100 字符，允许空串 | 更新后的 `user` 对象 |
+| `POST /me/preferences` | 用户 | 保存语言、基础币种和主题 | `language` 为 `zh-CN / en-US`、`base_currency` 三位大写、`theme?` 为 `SYSTEM / LIGHT / DARK`，默认 `SYSTEM`，`version?` | `language, base_currency, theme, version` |
+| `POST /me/goals` | 用户 | 保存风险偏好、周期与三桶目标 | `risk_profile` 为 `CONSERVATIVE / BALANCED / GROWTH / AGGRESSIVE`、`horizon` 为 `SHORT / MEDIUM / LONG`、`annual_return_target?, notes?, aggressive_pct?, balanced_pct?, defensive_pct?, version?` | 保存后的目标和版本；三桶为 0–100 整数，默认 `30/60/10`，合计 100 |
+
+## Web 账本与持仓导入
+
+| 操作 | 鉴权 | 业务用途 | 请求 | 响应 |
+| --- | --- | --- | --- | --- |
+| `GET /ledger/summary` | 用户 | 获取同一读事务的账本快照，供首页、持仓、流水和配置页统一读取 | 查询 `month?`，`YYYY-MM`，默认北京时间当月 | 账本快照，详见下方 |
+| `GET /accounts` | 用户 | 独立列出活跃账户 | 无 | `items` 为账户对象列表 |
+| `POST /accounts` | 用户 | 建立账户或修改账户资料、建账余额 | `account_id?, name, institution?, account_type, currency?, opening_balance?, version?`；类型 `BROKERAGE / FUND / BANK / CRYPTO / OTHER`，默认币种 `CNY`、余额 `"0"` | 账户对象；已有持仓或流水时修改币种返回 409 |
+| `POST /accounts/{account_id}:archive` | 用户 | 软归档无活跃持仓、无关联流水的账户 | 路径 `account_id`，JSON `version` | 归档结果；存在活跃关联项时返回 409 |
+| `POST /sources` | 用户 | 保存持仓或流水来源标签 | `source_id?, name, version?`；名称去首尾空格，1–100 字符 | 来源对象；创建时遇同名活跃来源直接返回已有项 |
+| `POST /holdings:batch-upsert` | 用户 | 原子创建或更新手工录入、导入的持仓 | `client_request_id, items`，1–500 个持仓写入项 | `items` 为保存后的持仓对象 |
+| `POST /holdings/{holding_id}:archive` | 用户 | 软归档已无关联流水的持仓 | 路径 `holding_id`，JSON `version` | 归档结果；仍有活跃流水返回 409 |
+| `POST /holdings:refresh` | 用户 | 刷新当前用户已保存持仓的报价 | 无 | `status, updated_count`，按运行状态附 `unavailable_count?, attempted_at?, run_date?` |
+| `POST /transactions:batch-upsert` | 用户 | 原子创建或更新流水 | `client_request_id, items`，1–500 个流水写入项 | `items` 为保存后的流水对象 |
+| `POST /transactions/{transaction_id}:archive` | 用户 | 软归档流水 | 路径 `transaction_id`，JSON `version` | 归档结果 |
+| `POST /holding-imports` | 用户 | 建立截图或手工行的导入草稿 | `client_request_id, document_ids?, rows?`；最多 20 个 OCR 文档、500 行 | 导入批次，初始 `status=DRAFT` |
+| `GET /holding-imports/{batch_id}` | 用户 | 读取指定批次的草稿、计划或最终状态 | 路径 `batch_id` | 导入批次；无法访问返回 404 |
+| `POST /holding-imports/{batch_id}:preview` | 用户 | 保存用户编辑的行并生成重复标的提示 | 路径 `batch_id`，JSON `version, rows`（1–500 行） | 导入批次，`status=READY`、新版本和每行计划 |
+| `POST /holding-imports/{batch_id}:commit` | 用户 | 提交逐行决定，原子写入持仓及导入引用 | 路径 `batch_id`，JSON `client_request_id, version, rows`（1–500 行） | `batch_id, status, version, items`，`items` 为本次保存的持仓对象 |
+
+### 账本对象
+
+- **账户对象**包括 `account_id, name, institution, account_type, currency, opening_balance_minor, status, version, updated_at`。写入的 `opening_balance` 是最多两位小数的非负十进制字符串。建账余额保存在账户记录中。
+- **来源对象**包括 `source_id, name, version, updated_at`。账本记录归档返回 `id, archived=true, version, updated_at`。
+- **持仓写入项**要求 `name, asset_type, currency, quantity`。可带 `holding_id?, account_id?, source_id?, snapshot_date?, instrument_id?, average_cost?, metadata?, version?`。数量、单位成本为非负十进制字符串。类型为 `STOCK / ETF / FUND / LOF / REIT / BOND / CASH / CRYPTO / OTHER`。 `metadata` 支持 `current_price`、`risk_bucket`（默认 `BALANCED`）、`quantity_kind`（`UNITS / VALUE`）、`quantity_unit`、`cost_value` 等。
+- **持仓对象**包括各关联 ID、名称、快照日期、资产类型、数量、单位、数量口径、均价、现价、币种、分桶、行情来源和时间、版本。额外有 `market_value_minor, cost_minor, unrealized_profit_minor, valuation_status`。普通单位型持仓缺价时按成本估计，缺成本时盈亏为 `null`。
+- **流水写入项**要求 `transaction_type, amount, currency, occurred_at`，可带 `transaction_id?, account_id?, to_account_id?, holding_id?, source_id?, quantity?, price?, note?, version?`。类型为 `BUY / SELL / DIVIDEND / DEPOSIT / WITHDRAWAL / FEE / INTEREST / TRANSFER / OTHER`。金额为可带负号的十进制字符串。转账须提供两个不同的同币种账户。`note` 可存纯文本，Web 用 JSON 字符串传 `title, category, note`。
+- **流水对象**包括 `transaction_id, account_id, to_account_id, source_id, transaction_date, transaction_type, category, title, amount_minor, currency, note, version, updated_at`。账户、持仓和流水读取对象中的类型值使用小写。
+- **账本快照**包括 `month, base_currency, base, by_currency, excluded_currencies, records, goals, allocation, categories, generated_at, price_refresh, accounts`。当前资产由持仓（含 `CASH`）汇总，账户建账余额与流水不会修改当前持仓数量或现金快照。`month` 只筛选流水统计，`records.transactions` 仍包含全量活跃流水。基础币种汇总只计同币种，其他币种分列。`accounts` 和 `records.accounts` 当前固定为 `[]`。默认目标为 `risk_profile=BALANCED`、`horizon=LONG`、三桶 `30/60/10` 和 `version=0`。如需按账户筛选，用 `records.holdings` 或 `records.transactions` 中的 `account_id`。分桶结果包含当前金额、占比、目标占比、金额差和偏离，基础币种总资产为零时占比和评分为空。`categories` 为基础币种当月金额最高的六类收支及其整数金额。
+- **报价刷新状态**为 `unconfigured / pending / success / partial / failed`。只有配置真实报价适配器才会写入有效报价。失败保留已有价格，成功写入会递增持仓版本。客户端随后可重读账本快照，获取最新汇总和刷新状态。
+- **导入批次**包括 `batch_id, status, documents, rows, plan, version, created_at, updated_at`。预览计划包含 `row_id, action, candidate_holding_ids, needs_confirmation, already_applied`，按标的 ID 和币种给出候选，并检查已处理的文档行。提交行用 `ADD / UPDATE / SKIP`，可携带 `document_id, row_id, image_sha256, snapshot_date` 留存来源。`ADD` 和 `UPDATE` 按持仓写入项要求校验；更新还需 `holding_id` 和该持仓版本。无效决定或行数据返回 422。
+
+### 报价适配器
+
+Web 报价刷新和后台任务共用 `HOLDING_PRICES_URL` 指定的真实适配器，服务端可选用 `HOLDING_PRICES_TOKEN`。适配器接受 `POST` JSON，例如：
 
 ```json
 {"instruments":[{"instrument_id":"XSHG:510300","currency":"CNY"}]}
 ```
 
-返回格式（时间仅为格式示例，生产需返回真实价格时间）：
+返回对象的 `items` 以 `instrument_id, currency, price, as_of, source` 表示报价。价格须有限非负，时间带时区，标的和币种必须匹配。超过七天或未来的报价不落库。后台按北京时间配置时段检查，当天收盘后成功则停止重复刷新，运行依赖服务常驻。
+
+## Android 配置、证券与市场参考数据
+
+本节均接受 **会话** Bearer。证券和市场查询由内置参考提供器支撑。历史行情只提供联调样本。
+
+| 操作 | 业务用途 | 请求 | 响应 |
+| --- | --- | --- | --- |
+| `GET /app/config` | 读取 Android 版本、维护态、功能与限额 | 查询 `platform=ANDROID, version_code`（正整数） | `minimum_supported_version_code, latest_version_code, maintenance, features, limits, privacy_policy_url`；版本低时附 `CLIENT_UPDATE_REQUIRED` 警告 |
+| `GET /instruments/search` | 按名称或代码查找并选择稳定标的 ID | 查询 `q` 1–100 字符，`types?, markets?` 为逗号分隔过滤器，`limit?` 1–100 默认 20，`cursor?` | `items` 为证券对象，`next_cursor=null`；当前没有分页 |
+| `POST /instruments/resolve` | 批量归一化已有代码并显式返回歧义 | `queries` 1–100 项，每项 `client_ref, text, type_hint?, market_hint?` | `items`，每项 `client_ref, status, instrument, confidence, candidates, review_reasons`；`RESOLVED / AMBIGUOUS / NOT_FOUND` |
+| `POST /market/sync` | Android 一次刷新股票、基金净值和汇率 | `client_request_id, base_currency, instruments?, fx_pairs?, include?, allow_delayed?`；标的最多 100、货币对最多 20，`fx_rate_type?` 为 `MID / CLOSE`（默认 `MID`） | `instruments, fx_rates`；同会话主体的缓存期内，相同 ID 与内容重放业务结果，内容变化返回 409 `IDEMPOTENCY_CONFLICT` |
+| `GET /funds/{fund_code}` | 查询基金主数据与分类 | 路径 `fund_code`，保留六位基金代码的前导零 | 证券对象及 `fund_type, qdii, exchange_traded, benchmark, management_company, inception_date, purchase_status, purchase_limit, suggested_bucket, source, as_of_date`；未知基金 404 |
+| `GET /market/history` | 读取单标的历史数据的联调样本 | 查询 `instrument_id, start_date, end_date, interval?, adjustment?, cursor?`；默认 `1d / TOTAL_RETURN`，接受 `NONE / SPLIT_ADJUSTED / TOTAL_RETURN` | `instrument_id, interval, adjustment, items, next_cursor=null`；最多返回 2026-08-28 单个参考行情点，日期范围外为空。当前回显间隔与复权，未执行重采样、复权或分页 |
+| `GET /status` | 查看服务数据能力的声明状态 | 无 | `status, capabilities, incidents`；市场能力固定降级，OCR 按提供器配置判定，该字段与启用开关分别计算 |
+
+- **证券对象**包括 `instrument_id, symbol, canonical_symbol, name, short_name, type, market, currency, status, aliases, fund_code`。
+- **同步标的项**要求 `client_ref, asset_type`，以及 `instrument_id` 或 `input_code` 至少一个。返回 `client_ref, status, instrument, value, error`。 `value` 包括 `value_type, current, previous_close, value_date, source_time, received_at, quality, delay_seconds, source`。 `base_currency` 是三位大写币种输入，服务端按 `fx_pairs` 提供汇率。 `include` 可传 `QUOTE_DETAILS` 或 `FUND_NAV_DETAILS` 获取对应明细。旧的 `include` 值和 `allow_delayed` 继续参与请求指纹。
+- **行情明细** `quote_details` 包含 `instrument_id, status, last, previous_close, open, high, low, volume, currency, market_status, source_time, quality, source`。**基金净值明细** `nav_details` 包含 `instrument_id, fund_code, name, unit_nav, accumulated_nav, previous_unit_nav, nav_date, currency, value_type, estimated_nav, estimated_at, source_time, received_at, source`。参考提供器返回预置日期的数据。
+- **汇率请求项**包括 `client_ref, base, quote`，币种为不同的三位大写码。**汇率响应项**包括 `client_ref, status, pair, rate, rate_type, source_time, received_at, quality, source, error`。目前参考提供器以同一预置值返回 `MID` 和 `CLOSE`，并回显所请求口径。同币种换算由客户端处理。
+- **历史数据点**包括 `date, open, high, low, close, previous_close, adjusted_close, volume, currency, source`。数据用于标的走势联调。
+
+同步最小请求示例，需先获取会话令牌：
 
 ```json
-{"items":[{"instrument_id":"XSHG:510300","currency":"CNY","price":"4.015","as_of":"2026-09-04T07:00:00Z","source":"provider-name"}]}
+{
+  "client_request_id": "sync-example-001",
+  "base_currency": "CNY",
+  "instruments": [{"client_ref": "asset-1", "instrument_id": "XSHG:600519", "asset_type": "STOCK"}],
+  "fx_pairs": [{"client_ref": "fx-1", "base": "USD", "quote": "CNY"}]
+}
 ```
 
-报价须有带时区的时间、有限非负价格、匹配的证券和币种；未来和七日前报价不落库。若已有价格日期较新，保留已有价格。上游失败不清空持仓，任务状态单独持久化。本次只提供适配器契约，尚未选定/接通真实供应商；原有 ReferenceDataProvider 不用于持仓刷新。
+## OCR 截图识别
+
+| 操作 | 鉴权 | 业务用途 | 请求 | 响应 |
+| --- | --- | --- | --- | --- |
+| `POST /ocr/holdings:parse` | 会话 | 将持仓截图转为待复核数据，供 Web 导入或 Android 本地保存 | multipart `image, client_request_id, locale?, default_currency?, broker_hint?, parse_mode?`；默认 `zh-CN / HOLDINGS` | `document_id, document_type, image_sha256, broker, as_of_date, rows, unparsed_blocks, warnings` |
+| `GET /ocr/documents` | 用户 | 查询当前用户的活跃识别文档元数据 | 无 | `items`，每项 `document_id, created_at, as_of_date, broker, row_count, warnings, version` |
+| `POST /ocr/documents/{document_id}:archive` | 会话 | 清理匿名识别结果，或软归档用户识别文档 | 路径 `document_id`，无请求体 | `deleted=true` 表示清掉对应缓存或完成软归档；记录不存在、已无可清理项或不属于当前主体时返回 404 |
+
+上传支持 JPEG、PNG、WebP，默认最大 10 MiB、20 MP，最短边 480 像素。原图在内存中处理。匿名识别结果仅在有容量和 TTL 的内存缓存中保留，用户结构化结果写 SQLite。缓存命中按主体、请求 ID、图像摘要和识别选项匹配。登录用户还有持久化重放检查，同一用户请求 ID 绑定图像摘要。软归档保留数据库记录。Android 收到解析响应后立即调用归档接口清理匿名缓存，确认后再转换识别行。
+
+每行返回 `row_id, name, security_code, asset_type, quantity, quantity_unit, quantity_kind, current_price, market_value, total_cost, currency, confidence, review_reasons`，以及当前保留字段 `raw_text, field_confidence, bounding_box`。 `security_code` 包含原始代码、规范代码、标的 ID、市场、状态、置信度、候选项和复核标识。图片缺少成本时 `total_cost=null`，数量乘价格与市值偏差超过 1% 时附 `VALUE_MISMATCH`。识别开关关闭时返回 503，预算超限 429，图片可读但无持仓时 422。
+
+## 运维探针
+
+探针均为公开入口，无参数，响应直接返回 JSON 对象。
+
+| 操作 | 业务用途 | 响应 |
+| --- | --- | --- |
+| `GET /health/live` | 容器存活检测 | `status="ok"` |
+| `GET /health/ready` | 验证 SQLite 可读且可取得写锁，并检查 OCR 配置 | `status, checks`；数据库故障为 503 `not_ready`，OCR 已启用但缺少配置时为 200 `degraded`，其余就绪为 200 `ready` |
+| `GET /health/version` | 验证正在运行的服务构建 | `service, version, git_sha, build_time`；未注入的构建标识为 `unknown` |

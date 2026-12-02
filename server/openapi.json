@@ -264,6 +264,52 @@
         ]
       }
     },
+    "/api/v1/me/profile": {
+      "post": {
+        "tags": [
+          "web-user"
+        ],
+        "summary": "Save Profile",
+        "operationId": "save_profile_api_v1_me_profile_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/preferences": {
       "post": {
         "tags": [
@@ -311,30 +357,6 @@
       }
     },
     "/api/v1/me/goals": {
-      "get": {
-        "tags": [
-          "web-user"
-        ],
-        "summary": "Get Goals",
-        "operationId": "get_goals_api_v1_me_goals_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessEnvelope"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      },
       "post": {
         "tags": [
           "web-user"
@@ -381,30 +403,6 @@
       }
     },
     "/api/v1/sources": {
-      "get": {
-        "tags": [
-          "web-data"
-        ],
-        "summary": "List Sources",
-        "operationId": "list_sources_api_v1_sources_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessEnvelope"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      },
       "post": {
         "tags": [
           "web-data"
@@ -784,60 +782,6 @@
         }
       }
     },
-    "/api/v1/holdings": {
-      "get": {
-        "tags": [
-          "web-data"
-        ],
-        "summary": "List Holdings",
-        "operationId": "list_holdings_api_v1_holdings_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "account_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Account Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessEnvelope"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/holdings:batch-upsert": {
       "post": {
         "tags": [
@@ -917,60 +861,6 @@
             }
           }
         },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessEnvelope"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/transactions": {
-      "get": {
-        "tags": [
-          "web-data"
-        ],
-        "summary": "List Transactions",
-        "operationId": "list_transactions_api_v1_transactions_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "account_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Account Id"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1462,98 +1352,6 @@
         ]
       }
     },
-    "/api/v1/market/quotes/batch": {
-      "post": {
-        "tags": [
-          "market"
-        ],
-        "summary": "Quotes Batch",
-        "operationId": "quotes_batch_api_v1_market_quotes_batch_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QuotesBatchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessEnvelope"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/funds/nav/batch": {
-      "post": {
-        "tags": [
-          "funds"
-        ],
-        "summary": "Funds Nav Batch",
-        "operationId": "funds_nav_batch_api_v1_funds_nav_batch_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FundNavBatchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessEnvelope"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
     "/api/v1/funds/{fund_code}": {
       "get": {
         "tags": [
@@ -1599,52 +1397,6 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/fx/rates/batch": {
-      "post": {
-        "tags": [
-          "fx"
-        ],
-        "summary": "Fx Batch",
-        "operationId": "fx_batch_api_v1_fx_rates_batch_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FxBatchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessEnvelope"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
       }
     },
     "/api/v1/market/sync": {
@@ -1915,125 +1667,6 @@
         }
       }
     },
-    "/api/v1/market/metrics/batch": {
-      "post": {
-        "tags": [
-          "market"
-        ],
-        "summary": "Market Metrics",
-        "operationId": "market_metrics_api_v1_market_metrics_batch_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MetricsBatchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessEnvelope"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/corporate-actions": {
-      "get": {
-        "tags": [
-          "market"
-        ],
-        "summary": "Corporate Actions",
-        "operationId": "corporate_actions_api_v1_corporate_actions_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "instrument_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Instrument Id"
-            }
-          },
-          {
-            "name": "since",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "title": "Since"
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Cursor"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessEnvelope"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/status": {
       "get": {
         "tags": [
@@ -2091,6 +1724,7 @@
           "system"
         ],
         "summary": "Ready",
+        "description": "Ready means this process can read and write its database.\n\nThe upstream OCR provider is never called here because every call costs money: a missing\nkey only degrades the service, an unusable database makes it not ready (HTTP 503).",
         "operationId": "ready_health_ready_get",
         "responses": {
           "200": {
@@ -2101,6 +1735,32 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Ready Health Ready Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/version": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Version",
+        "description": "Which build is running: the git sha and build time are injected when the image is built.",
+        "operationId": "version_health_version_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Version Health Version Get"
                 }
               }
             }
@@ -2647,107 +2307,6 @@
         ],
         "title": "EmailCodeRequest"
       },
-      "FundNavBatchRequest": {
-        "properties": {
-          "funds": {
-            "items": {
-              "$ref": "#/components/schemas/FundNavQuery"
-            },
-            "type": "array",
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Funds"
-          },
-          "as_of_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "As Of Date"
-          },
-          "include_estimate": {
-            "type": "boolean",
-            "title": "Include Estimate",
-            "default": false
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "funds"
-        ],
-        "title": "FundNavBatchRequest"
-      },
-      "FundNavQuery": {
-        "properties": {
-          "client_ref": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Client Ref"
-          },
-          "instrument_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 100
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Instrument Id"
-          },
-          "fund_code": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^\\d{6}$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fund Code"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "client_ref"
-        ],
-        "title": "FundNavQuery"
-      },
-      "FxBatchRequest": {
-        "properties": {
-          "pairs": {
-            "items": {
-              "$ref": "#/components/schemas/FxPair"
-            },
-            "type": "array",
-            "maxItems": 20,
-            "minItems": 1,
-            "title": "Pairs"
-          },
-          "rate_type": {
-            "type": "string",
-            "pattern": "^(MID|CLOSE)$",
-            "title": "Rate Type",
-            "default": "MID"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "pairs"
-        ],
-        "title": "FxBatchRequest"
-      },
       "FxPair": {
         "properties": {
           "client_ref": {
@@ -3151,6 +2710,12 @@
             "maxItems": 20,
             "title": "Fx Pairs"
           },
+          "fx_rate_type": {
+            "type": "string",
+            "pattern": "^(MID|CLOSE)$",
+            "title": "Fx Rate Type",
+            "default": "MID"
+          },
           "include": {
             "items": {
               "type": "string"
@@ -3172,25 +2737,6 @@
           "base_currency"
         ],
         "title": "MarketSyncRequest"
-      },
-      "MetricsBatchRequest": {
-        "properties": {
-          "instrument_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Instrument Ids"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "instrument_ids"
-        ],
-        "title": "MetricsBatchRequest"
       },
       "PasswordChangeRequest": {
         "properties": {
@@ -3360,31 +2906,20 @@
         ],
         "title": "PreferencesRequest"
       },
-      "QuotesBatchRequest": {
+      "ProfileRequest": {
         "properties": {
-          "instrument_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Instrument Ids"
-          },
-          "fields": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Fields"
+          "display_name": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Display Name"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "instrument_ids"
+          "display_name"
         ],
-        "title": "QuotesBatchRequest"
+        "title": "ProfileRequest"
       },
       "RecoveryResetRequest": {
         "properties": {

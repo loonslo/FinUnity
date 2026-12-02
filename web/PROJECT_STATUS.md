@@ -1,9 +1,10 @@
 ---
 project_id: FinUnity-web
-updated: 2026-10-25
+updated: 2026-12-02
 status: active
 overview: 衡仓（FinUnity）Web：打开即示例的家庭多币种资产账本，注册后原地切换本人数据。
 progress: >-
+  2026-12-02 Web 持仓、流水、目标与来源读取统一使用账本快照。22 项相关测试、lint、生产构建通过；全量 42 项通过，2 项 SEO 测试因原提交缺清单失败。未做浏览器和部署验收；证据列表移除仓库中缺失的历史资料路径。
   2026-10-25 monorepo 根路径改为 FinUnity/，同步本模块状态标识；业务代码、构建、测试和部署状态未重新验收。
   2026-10-24 纳入公开 FinUnity monorepo 的 web/ 模块；npm test 44 项通过、lint 与生产构建通过。服务端集成入口的主页及 SPA fallback 均返回 200，CSP 头存在。npm audit 报告 vite 与 source-map-js 有 2 个高危项，未自动升级。未部署。
   前次状态所引用的部分本机忽略验收资料未随源码迁入公开仓库；相关历史结论未作为本轮复测证据。
@@ -11,13 +12,12 @@ progress: >-
   前次摘要（维护日期2026-10-21，本轮未复测其历史验收）：2026-10-21 本地实施产品即首页 P0–P2：两入口、覆盖式认证与恢复码、设置和本人行确认带入、导览与分仓条、品牌与截图、独立示例回看。44 项 Node
   测试、类型检查/构建、lint，最终生产构建两组各 12 步浏览器检查及 59 项本地 HTTP 检查通过。个人中心改名及统一金额差字段依赖本次服务端接口。未提交、未推送、未部署，真实账号、真人与生产环境未验收。此前 2026-10-14/15
   的发布结果属于历史记录。
-next: 先配合服务端P0成交一致性与计划契约，再实现今日安排及成交/跳过/延后流程；部署切换时将 Vercel Root Directory 调整为 web/ 并重新验收线上路由。npm audit 中两个高危依赖待评估。前次入口改版配套发布与真实账号验收仍未完成。前次后续事项：复核并同批发布 Web 与服务端显示名称接口后，验收线上路由、真实账号与 OCR；完成真机和真人
+next: 与新版 Server 验收完整账本快照和线上发布。先配合服务端P0成交一致性与计划契约，再实现今日安排及成交/跳过/延后流程；部署切换时将 Vercel Root Directory 调整为 web/ 并重新验收线上路由。npm audit 中两个高危依赖待评估。前次入口改版配套发布与真实账号验收仍未完成。前次后续事项：复核并同批发布 Web 与服务端显示名称接口后，验收线上路由、真实账号与 OCR；完成真机和真人
   5 秒/30 秒测试。P3 统计及隐私政策仍待决定，带入来源关系仍未扩展。
 evidence:
-- docs/ENTRY_ONBOARDING_PLAN_2026-10-21.md
-- docs/WORKSPACE_RELEASE_2026-10-15.md
+- src/api.ts
+- scripts/ledger.test.mjs
 - README.md
-- docs/PUBLIC_LAUNCH_2026-09-29.md
 - PRODUCTION_2026-10-02.md
 - PRODUCTION_2026-10-07.md
 - src/i18n.ts
@@ -25,23 +25,11 @@ evidence:
 - public/privacy-en.html
 - public/terms-en.html
 - public/android-privacy-en.html
-- docs/SEO.md
 - MONOREPO_INTEGRATION_2026-10-24.md
-- docs/SEO_PHASE3_ACCEPTANCE.md
-- docs/SEO_RELEASE_CHECKLIST.md
-- docs/SEO_RELEASE_CANDIDATE_ACCEPTANCE.md
-- docs/SEO_PRODUCTION_ACCEPTANCE_2026-10-03.md
 - reports/acceptance/GUEST_ENTRY_PRODUCTION_HTTP_2026-10-03.json
-- docs/RELIABILITY_2026-10-05.md
-- docs/DUAL_DOMAIN_DEPLOYMENT_2026-10-07.md
-- docs/dual-domain-http-2026-10-07.json
-- docs/ASSET_CACHING_2026-10-08.md
-- docs/DEMO_MODE_2026-10-14.md
 - scripts/demo.test.mjs
 - scripts/browser-demo.mjs
-- docs/RELEASE_ONBOARDING_2026-10-14.md
 - scripts/url-language.test.mjs
-- docs/RELEASE_CACHE_NAVIGATION_2026-10-08.md
 ---
 
 # FinUnity Web · 项目概览与进度

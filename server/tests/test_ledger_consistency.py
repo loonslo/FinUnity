@@ -166,18 +166,15 @@ def test_refresh_persists_and_all_views_agree(ledger, monkeypatch):
     refresh = client.post("/api/v1/holdings:refresh", headers=headers).json()["data"]
     assert refresh["status"] == "success"
     assert refresh["updated_count"] == 1
-    current = client.get("/api/v1/holdings", headers=headers).json()["data"]["items"][0]
     snapshot = client.get("/api/v1/ledger/summary", headers=headers).json()["data"]
-    assert current == snapshot["records"]["holdings"][0]
+    current = snapshot["records"]["holdings"][0]
     assert current["market_value_minor"] == snapshot["base"]["holdings_value_minor"] == 605
     assert current["price_as_of"] == quote["as_of"]
     assert current["market_source"] == "test-provider"
     assert current["version"] == holding["version"] + 1
     client.post("/api/v1/holdings:refresh", headers=headers)
-    assert (
-        client.get("/api/v1/holdings", headers=headers).json()["data"]["items"][0]["version"]
-        == current["version"]
-    )
+    refreshed = client.get("/api/v1/ledger/summary", headers=headers).json()["data"]
+    assert refreshed["records"]["holdings"][0]["version"] == current["version"]
     # An edit from before the daily refresh must be rejected, never overwrite the quote.
     assert (
         add_holding(
@@ -227,7 +224,8 @@ def test_failed_or_invalid_quotes_preserve_ledger(ledger, monkeypatch, status, i
         client.post("/api/v1/holdings:refresh", headers=headers).json()["data"]["status"]
         == expected
     )
-    assert client.get("/api/v1/holdings", headers=headers).json()["data"]["items"][0] == holding
+    snapshot = client.get("/api/v1/ledger/summary", headers=headers).json()["data"]
+    assert snapshot["records"]["holdings"] == [holding]
 
 
 def test_unconfigured_refresh_never_uses_demo_quotes(ledger):
@@ -238,5 +236,6 @@ def test_unconfigured_refresh_never_uses_demo_quotes(ledger):
         client.post("/api/v1/holdings:refresh", headers=headers).json()["data"]["status"]
         == "unconfigured"
     )
-    assert client.get("/api/v1/holdings", headers=headers).json()["data"]["items"][0] == holding
+    snapshot = client.get("/api/v1/ledger/summary", headers=headers).json()["data"]
+    assert snapshot["records"]["holdings"] == [holding]
     assert client.post("/api/v1/holdings:refresh").status_code == 401

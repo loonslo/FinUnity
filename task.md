@@ -1,5 +1,7 @@
 # FinUnity 专属服务项目：接口需求清单
 
+> 2026-12-02 已在本地对齐 Android OCR 清理，并整合 9 个服务端操作。以下为原始需求及验收项。当前实现以 [接口说明](server/docs/API.md) 为准，改动和验收见 [接口整合审计](server/docs/API_AUDIT.md)。
+
 > 审计日期：2026-08-30
 > 使用方：FinUnity Android App（衡仓）
 > 提供方：独立的 FinUnity 专属服务项目
@@ -758,7 +760,7 @@ HTTP 状态约定：
 - [x] `FUND` 加入自动净值同步，不再一律跳过。
 - [x] 资产录入通过 `/instruments/search` 选择稳定 `instrument_id`；OCR 导入保存服务端返回的 `instrument_id`，不再用资产名称冒充证券代码。
 - [x] 截图识别改为 `/ocr/holdings:parse`，移除运行时 ML Kit 依赖；服务错误直接显示且不生成模拟数据。
-- [x] 上传截图前明确提示图片会发送到专属服务；用户取消时不上传，服务解析后调用删除接口并要求确认删除成功。
+- [x] 上传截图前提示图片会发送到专属服务；用户取消时不上传。解析后调用 `POST /api/v1/ocr/documents/{document_id}:archive` 并要求确认匿名缓存清理成功。
 - [ ] 更新隐私政策，写明服务域名、处理目的、保存期限和删除方式。
 - [ ] 401 刷新 Token，429 遵守 `Retry-After`，5xx/超时指数退避，4xx 参数错误不盲目重试。
 - [ ] 部分成功只重试失败项；已成功项立即安全落库。

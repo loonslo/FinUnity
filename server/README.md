@@ -4,6 +4,8 @@
 
 本模块位于 FinUnity monorepo 的 `server/`。从仓库根目录运行时先执行 `cd server`；构建依赖、环境变量和 Docker Compose 均以本目录为服务根目录。
 
+客户端联调以 [接口说明](docs/API.md) 与 [OpenAPI](openapi.json) 为准。接口整合候选及消费者证据见 [接口整合审计](docs/API_AUDIT.md)。
+
 Web 端业务接口只使用 GET 与 POST；普通记录通过 `POST .../{id}:archive` 软归档，账号注销使用 `POST /api/v1/me:delete` 物理删除当前库中的用户数据，不暴露 DELETE/PUT/PATCH。
 
 ## Web 运行配置
@@ -22,9 +24,9 @@ FinUnity Android App 的专属 FastAPI 服务。它提供稳定的 `/api/v1` 协
 
 - API-00：匿名客户端会话、Refresh Token 轮换、客户端能力配置
 - API-01：证券搜索、批量代码解析、稳定 `instrument_id`
-- API-02～05：资产聚合同步、股票/ETF 行情、基金净值与资料、汇率
+- API-02～05：资产聚合同步，含股票/ETF 行情、基金净值与汇率。基金资料独立查询。
 - API-06：持仓截图结构化解析、图片校验、幂等结果、主动删除
-- API-07～10：历史数据、市场指标、公司行动、存活/就绪/能力状态
+- 历史行情联调样本、存活/就绪/构建探针与数据能力状态
 
 市场数据目前由 `ReferenceDataProvider` 提供固定的联调样本，响应会标记 `STALE` 并返回 `REFERENCE_DATA` 警告。它不是实时行情，必须持续展示参考数据标识；合法商用行情接入另立项目，不阻塞本次参考账本上线。OCR 仅在内存中处理图片；远程 OCR 返回文字和位置后，或本地 PaddleOCR 直接返回文字和位置后，服务端统一在本地解析持仓字段，原图不会落盘。
 
@@ -71,7 +73,7 @@ curl.exe -X POST http://127.0.0.1:8000/api/v1/auth/session `
   -d '{"installation_id":"android-installation-uuid","platform":"ANDROID","app_version":"1.0.0","version_code":1,"device_locale":"zh-CN"}'
 ```
 
-除创建、刷新会话及健康检查外，接口需携带 `Authorization: Bearer <access_token>`。刷新接口为 `POST /api/v1/auth/session:refresh`，Refresh Token 成功使用后立即失效并返回新 Token。
+调用证券、市场或 OCR 时携带 `Authorization: Bearer <access_token>`。用户数据接口要求登录用户令牌。公开认证入口见 [鉴权说明](docs/API.md#会话与账户安全)。刷新接口为 `POST /api/v1/auth/session:refresh`，Refresh Token 成功使用后立即失效并返回新 Token。
 
 聚合同步示例：
 

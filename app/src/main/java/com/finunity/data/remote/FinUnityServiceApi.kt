@@ -3,7 +3,6 @@ package com.finunity.data.remote
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.http.Body
-import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Multipart
 import retrofit2.http.POST
@@ -50,8 +49,8 @@ interface FinUnityServiceApi {
         @Part("parse_mode") parseMode: RequestBody
     ): ApiEnvelope<OcrHoldingsData>
 
-    @DELETE("ocr/documents/{documentId}")
-    suspend fun deleteOcrDocument(
+    @POST("ocr/documents/{documentId}:archive")
+    suspend fun archiveOcrDocument(
         @Path("documentId") documentId: String
     ): ApiEnvelope<DeleteOcrDocumentData>
 }
@@ -209,7 +208,7 @@ data class DeleteOcrDocumentData(val deleted: Boolean)
 
 data class OcrHoldingRow(
     val rowId: String,
-    val rawText: String = "",
+    val rawText: String? = null,
     val name: String? = null,
     val securityCode: OcrSecurityCode? = null,
     val assetType: String? = null,

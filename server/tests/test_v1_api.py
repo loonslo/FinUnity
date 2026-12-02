@@ -107,14 +107,15 @@ def test_missing_fx_rate_never_falls_back_to_one() -> None:
     test_client = client()
     headers = auth(session(test_client)["access_token"])
     response = test_client.post(
-        "/api/v1/fx/rates/batch",
+        "/api/v1/market/sync",
         headers=headers,
         json={
-            "pairs": [{"client_ref": "eur-cny", "base": "EUR", "quote": "CNY"}],
-            "rate_type": "MID",
+            "client_request_id": "missing-fx",
+            "base_currency": "CNY",
+            "fx_pairs": [{"client_ref": "eur-cny", "base": "EUR", "quote": "CNY"}],
         },
     )
-    item = response.json()["data"]["items"][0]
+    item = response.json()["data"]["fx_rates"][0]
     assert response.status_code == 200
     assert response.json()["partial"] is True
     assert item["rate"] is None
@@ -125,7 +126,13 @@ def test_validation_error_uses_stable_error_envelope() -> None:
     test_client = client()
     headers = auth(session(test_client)["access_token"])
     response = test_client.post(
-        "/api/v1/market/quotes/batch", headers=headers, json={"instrument_ids": []}
+        "/api/v1/market/sync",
+        headers=headers,
+        json={
+            "client_request_id": "wrong-rate-type",
+            "base_currency": "CNY",
+            "fx_rate_type": "BAD",
+        },
     )
     payload = response.json()
     assert response.status_code == 400
@@ -142,3 +149,60 @@ def test_openapi_contains_only_new_health_and_ocr_routes() -> None:
     assert "/api/v1/ocr/holdings:parse" in paths
     assert "/health/live" in paths
     assert "/health/ready" in paths
+
+
+def test_market_sync_serves_optional_quote_nav_and_close_fx_details() -> None:
+    test_client = client()
+    headers = auth(session(test_client)["access_token"])
+    request = {
+        "client_request_id": "detail-sync",
+        "base_currency": "CNY",
+        "instruments": [
+            {"client_ref": "stock", "instrument_id": "XNAS:AAPL", "asset_type": "STOCK"},
+            {"client_ref": "nav", "instrument_id": "CNFUND:000001", "asset_type": "FUND"},
+        ],
+        "fx_pairs": [{"client_ref": "fx", "base": "USD", "quote": "CNY"}],
+    }
+    default = test_client.post("/api/v1/market/sync", headers=headers, json=request).json()["data"]
+    assert default["fx_rates"][0]["rate_type"] == "MID"
+    assert "quote_details" not in default["instruments"][0]
+    assert "nav_details" not in default["instruments"][1]
+
+    detailed = test_client.post(
+        "/api/v1/market/sync",
+        headers=headers,
+        json={
+            **request,
+            "client_request_id": "detail-sync-expanded",
+            "include": ["QUOTE_DETAILS", "FUND_NAV_DETAILS"],
+            "fx_rate_type": "CLOSE",
+        },
+    )
+    assert detailed.status_code == 200
+    data = detailed.json()["data"]
+    stock, fund = data["instruments"]
+    assert stock["quote_details"]["last"] == stock["value"]["current"]
+    assert stock["quote_details"]["volume"]
+    assert fund["nav_details"]["unit_nav"] == fund["value"]["current"]
+    assert fund["nav_details"]["accumulated_nav"]
+    assert data["fx_rates"][0]["rate_type"] == "CLOSE"
+
+
+def test_openapi_replaces_the_retired_operations_and_keeps_ledger_writes() -> None:
+    paths = client().get("/openapi.json").json()["paths"]
+    for path, method in (
+        ("holdings", "get"),
+        ("transactions", "get"),
+        ("me/goals", "get"),
+        ("sources", "get"),
+        ("market/quotes/batch", "post"),
+        ("funds/nav/batch", "post"),
+        ("fx/rates/batch", "post"),
+        ("corporate-actions", "get"),
+        ("market/metrics/batch", "post"),
+    ):
+        assert method not in paths.get(f"/api/v1/{path}", {})
+    assert "get" in paths["/api/v1/ledger/summary"]
+    assert "post" in paths["/api/v1/me/goals"]
+    assert "post" in paths["/api/v1/sources"]
+    assert "post" in paths["/api/v1/market/sync"]

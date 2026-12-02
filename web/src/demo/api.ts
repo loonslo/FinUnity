@@ -281,7 +281,6 @@ export function createDemoApi(options: DemoOptions = {}): { api: Api; state: Dem
     },
     saveAccount: unavailable,
     archiveAccount: unavailable,
-    listSources: async () => ({ items: state.sources.map(sourceView) }),
     saveSource: async (body: Partial<Source> & { name: string }) => {
       const name = body.name.trim();
       if (!name) throw invalid("来源名称不能为空", "A source name is required", "SOURCE_NAME_REQUIRED");

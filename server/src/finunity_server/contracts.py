@@ -62,40 +62,9 @@ class MarketSyncRequest(ContractModel):
     base_currency: str = Field(pattern=r"^[A-Z]{3}$")
     instruments: list[SyncInstrument] = Field(default_factory=list, max_length=100)
     fx_pairs: list[FxPair] = Field(default_factory=list, max_length=20)
+    fx_rate_type: str = Field(default="MID", pattern=r"^(MID|CLOSE)$")
     include: list[str] = Field(default_factory=list, max_length=20)
     allow_delayed: bool = True
-
-
-class QuotesBatchRequest(ContractModel):
-    instrument_ids: list[str] = Field(min_length=1, max_length=100)
-    fields: list[str] = Field(default_factory=lambda: ["LAST", "PREVIOUS_CLOSE"])
-
-
-class FundNavQuery(ContractModel):
-    client_ref: str = Field(min_length=1, max_length=100)
-    instrument_id: str | None = Field(default=None, max_length=100)
-    fund_code: str | None = Field(default=None, pattern=r"^\d{6}$")
-
-    @model_validator(mode="after")
-    def require_fund_identifier(self) -> "FundNavQuery":
-        if not self.instrument_id and not self.fund_code:
-            raise ValueError("instrument_id 和 fund_code 至少提供一个")
-        return self
-
-
-class FundNavBatchRequest(ContractModel):
-    funds: list[FundNavQuery] = Field(min_length=1, max_length=100)
-    as_of_date: date | None = None
-    include_estimate: bool = False
-
-
-class FxBatchRequest(ContractModel):
-    pairs: list[FxPair] = Field(min_length=1, max_length=20)
-    rate_type: str = Field(default="MID", pattern=r"^(MID|CLOSE)$")
-
-
-class MetricsBatchRequest(ContractModel):
-    instrument_ids: list[str] = Field(min_length=1, max_length=100)
 
 
 class SessionRequest(ContractModel):
@@ -358,12 +327,6 @@ class SuccessEnvelope(ContractModel):
 
 class DeleteResponse(ContractModel):
     deleted: bool
-
-
-class CorporateActionQuery(ContractModel):
-    instrument_id: str
-    since: date
-    cursor: str | None = None
 
 
 class HistoryQuery(ContractModel):

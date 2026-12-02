@@ -254,7 +254,8 @@ def test_accountless_import_is_versioned_and_idempotent() -> None:
             },
         )
         assert retry.status_code == 200
-        assert len(client.get("/api/v1/holdings", headers=headers).json()["data"]["items"]) == 1
+        snapshot = client.get("/api/v1/ledger/summary", headers=headers).json()["data"]
+        assert len(snapshot["records"]["holdings"]) == 1
 
         existing = committed.json()["data"]["items"][0]
         update_batch = client.post(
@@ -286,7 +287,8 @@ def test_accountless_import_is_versioned_and_idempotent() -> None:
             },
         )
         assert updated.status_code == 200
-        saved = client.get("/api/v1/holdings", headers=headers).json()["data"]["items"]
+        snapshot = client.get("/api/v1/ledger/summary", headers=headers).json()["data"]
+        saved = snapshot["records"]["holdings"]
         assert len(saved) == 1
         assert saved[0]["quantity"] == 25
 
@@ -541,7 +543,8 @@ def test_batch_upsert_rolls_back_every_item_on_version_conflict() -> None:
             },
         )
         assert failed.status_code == 409
-        items = client.get("/api/v1/holdings", headers=headers).json()["data"]["items"]
+        snapshot = client.get("/api/v1/ledger/summary", headers=headers).json()["data"]
+        items = snapshot["records"]["holdings"]
         assert [item["name"] for item in items] == ["First", "Second"]
 
 

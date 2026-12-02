@@ -236,7 +236,6 @@ test('the demo never touches the network, and account features are not available
     await api.me()
     await api.ledgerSummary()
     await api.refreshHoldings()
-    await api.listSources()
     await api.saveSource({ name: '手填来源' })
     await api.saveHoldings([{ name: 'x', asset_type: 'fund', quantity: 1, currency: 'CNY' }])
     await api.parseImage(new File([''], DEMO_SAMPLE_FILE_NAME), 'en-US')

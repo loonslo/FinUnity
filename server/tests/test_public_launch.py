@@ -121,7 +121,7 @@ def test_invalid_tokens_and_typed_installation_cannot_impersonate_user():
                 )
         anonymous = installation(client, auth["user"]["user_id"])
         assert app.state.sessions.claims(anonymous["access_token"])["type"] == "INSTALLATION"
-        for path in ("/api/v1/me", "/api/v1/holdings", "/api/v1/transactions"):
+        for path in ("/api/v1/me", "/api/v1/ledger/summary", "/api/v1/accounts"):
             assert client.get(path, headers=headers(anonymous)).status_code == 401
         assert (
             client.get("/api/v1/instruments/search?q=AAPL", headers=headers(anonymous)).status_code
@@ -462,6 +462,13 @@ def test_ocr_user_cache_isolation_anonymous_quotas_no_persistence_and_switch(tmp
         anonymous_result = parse(client, anon).json()["data"]
         assert parse(client, anon).json()["data"] == anonymous_result
         assert parse(client, anon, "anon-2").status_code == 429
+        cleanup_path = f"/api/v1/ocr/documents/{anonymous_result['document_id']}:archive"
+        assert client.post(cleanup_path, headers=headers(a)).status_code == 404
+        cleanup = client.post(cleanup_path, headers=headers(anon))
+        assert cleanup.status_code == 200
+        assert cleanup.json()["data"] == {"deleted": True}
+        assert client.post(cleanup_path, headers=headers(anon)).status_code == 404
+        assert parse(client, anon).status_code == 429
         assert parse(client, installation(client, "another-installation")).status_code == 200
         assert parse(client, installation(client, "third-installation")).status_code == 429
         with app.state.store.connection() as db:
@@ -597,7 +604,7 @@ def test_cross_user_isolation_export_and_deletion():
                 "SELECT count(*) FROM import_references WHERE user_id=?",
                 (a["user"]["user_id"],),
             ).fetchone()[0] == 1
-        for collection in ("accounts", "sources", "holdings", "transactions", "ocr/documents"):
+        for collection in ("accounts", "ocr/documents"):
             assert client.get("/api/v1/" + collection, headers=hb).json()["data"]["items"] == []
         summary = client.get("/api/v1/ledger/summary", headers=hb)
         assert summary.status_code == 200

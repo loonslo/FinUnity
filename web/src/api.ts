@@ -5,7 +5,6 @@ import type {
   Account,
   Holding,
   HoldingImport,
-  LedgerAccountSummary,
   LedgerSummary,
   Locale,
   ParseResult,
@@ -161,171 +160,12 @@ const post = <T>(path: string, body?: unknown) =>
   });
 const get = <T>(path: string) => request<T>(path);
 
-type GoalsPayload = Partial<LedgerSummary["goals"]> & {
-  risk_profile?: string;
-  horizon?: string;
-};
-
-type LedgerPayload = Omit<Partial<LedgerSummary>, "records" | "accounts" | "goals"> & {
-  records?: Partial<LedgerSummary["records"]>;
-  accounts?: Array<Partial<LedgerAccountSummary> & Pick<LedgerAccountSummary, "account_id" | "currency">>;
-  goals?: GoalsPayload;
-};
-
-type Collection<T> = { items?: T[] };
-
-const legacyRiskBuckets = [
-  { key: "AGGRESSIVE" as const, target: "aggressive_pct" as const },
-  { key: "BALANCED" as const, target: "balanced_pct" as const },
-  { key: "DEFENSIVE" as const, target: "defensive_pct" as const },
-];
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function isLegacyLedgerPayload(value: unknown): value is LedgerPayload {
-  return (
-    isObject(value) &&
-    !("records" in value) &&
-    Array.isArray(value.accounts) &&
-    isObject(value.base) &&
-    typeof value.base_currency === "string"
-  );
-}
-
-function normalizeCurrencySummary(
-  value: Partial<LedgerSummary["base"]> | undefined,
-): LedgerSummary["base"] {
-  return {
-    cash_balance_minor: value?.cash_balance_minor ?? 0,
-    holdings_value_minor: value?.holdings_value_minor ?? 0,
-    holdings_cost_minor: value?.holdings_cost_minor ?? 0,
-    unrealized_profit_minor: value?.unrealized_profit_minor ?? 0,
-    total_assets_minor: value?.total_assets_minor ?? 0,
-    income_minor: value?.income_minor ?? 0,
-    expense_minor: value?.expense_minor ?? 0,
-    net_cashflow_minor: value?.net_cashflow_minor ?? 0,
-  };
-}
-
-function normalizeAccountSummaries(
-  summaries: LedgerPayload["accounts"],
-  accounts: Account[],
-): LedgerAccountSummary[] {
-  const byId = new Map((summaries || []).map((item) => [item.account_id, item]));
-  return accounts.map((account) => {
-    const item = byId.get(account.account_id);
-    return {
-      account_id: account.account_id,
-      currency: item?.currency || account.currency,
-      cash_balance_minor: item?.cash_balance_minor ?? account.opening_balance_minor ?? 0,
-      holdings_value_minor: item?.holdings_value_minor ?? 0,
-      holdings_cost_minor: item?.holdings_cost_minor ?? 0,
-      unrealized_profit_minor: item?.unrealized_profit_minor ?? 0,
-      total_assets_minor: item?.total_assets_minor ?? account.opening_balance_minor ?? 0,
-      missing_price_count: item?.missing_price_count ?? 0,
-      missing_cost_count: item?.missing_cost_count ?? 0,
-    };
-  });
-}
-
-function fallbackGoals(goals: GoalsPayload | undefined): LedgerSummary["goals"] {
-  return {
-    aggressive_pct: goals?.aggressive_pct ?? 0,
-    balanced_pct: goals?.balanced_pct ?? 0,
-    defensive_pct: goals?.defensive_pct ?? 0,
-    version: goals?.version ?? 0,
-  };
-}
-
-function fallbackAllocation(
-  goals: LedgerSummary["goals"],
-): LedgerSummary["allocation"] {
-  return {
-    valid: false,
-    items: legacyRiskBuckets.map(({ key, target }) => ({
-      key,
-      value: 0,
-      share_pct: null,
-      target_pct: goals[target],
-      deviation_pct: null,
-    })),
-    drift_pct: null,
-    score: null,
-    largest_gap_pct: null,
-  };
-}
-
-function fallbackCategories(
-  transactions: Transaction[],
-  month: string,
-): LedgerSummary["categories"] {
-  const totals = new Map<string, number>();
-  for (const transaction of transactions) {
-    if (!transaction.transaction_date.startsWith(month) || !transaction.category) continue;
-    totals.set(
-      transaction.category,
-      (totals.get(transaction.category) || 0) + Math.abs(transaction.amount_minor),
-    );
-  }
-  return [...totals.entries()].sort((left, right) => right[1] - left[1]);
-}
-
 async function loadLedgerSummary(month?: string): Promise<LedgerSummary> {
   const path = `/api/v1/ledger/summary${month ? `?month=${encodeURIComponent(month)}` : ""}`;
   const raw = await get<unknown>(path);
   try {
     validateLedger(raw);
     return raw;
-  } catch (error) {
-    if (!isLegacyLedgerPayload(raw)) {
-      throw new ApiError((error as Error).message, 502, "INCOMPLETE_LEDGER");
-    }
-  }
-
-  const summary = raw;
-  const records = summary.records;
-  const needsHoldings = !Array.isArray(records?.holdings);
-  const needsTransactions = !Array.isArray(records?.transactions);
-  const needsGoals = !summary.goals;
-  const [holdingResponse, transactionResponse, goalsResponse, sourceResponse] =
-    await Promise.all([
-      needsHoldings ? get<Collection<Holding>>("/api/v1/holdings") : Promise.resolve(undefined),
-      needsTransactions ? get<Collection<Transaction>>("/api/v1/transactions") : Promise.resolve(undefined),
-      needsGoals ? get<GoalsPayload>("/api/v1/me/goals") : Promise.resolve(undefined),
-      !Array.isArray(records?.sources) ? get<Collection<Source>>("/api/v1/sources") : Promise.resolve(undefined),
-    ]);
-  const accounts = records?.accounts || [];
-  const holdings = records?.holdings || holdingResponse?.items || [];
-  const transactions = records?.transactions || transactionResponse?.items || [];
-  const sources = records?.sources || sourceResponse?.items || [];
-  const normalizedGoals = fallbackGoals(summary.goals || goalsResponse);
-  const resolvedMonth = summary.month || month || new Date().toISOString().slice(0, 7);
-  const base = normalizeCurrencySummary(summary.base);
-  const byCurrency = Object.fromEntries(
-    Object.entries(summary.by_currency || {}).map(([currency, value]) => [
-      currency,
-      normalizeCurrencySummary(value),
-    ]),
-  );
-  const normalized: LedgerSummary = {
-    month: resolvedMonth,
-    base_currency: summary.base_currency || "CNY",
-    base,
-    by_currency: byCurrency,
-    accounts: normalizeAccountSummaries(summary.accounts, accounts),
-    excluded_currencies: summary.excluded_currencies || [],
-    generated_at: summary.generated_at || new Date().toISOString(),
-    price_refresh: summary.price_refresh || { status: "unconfigured", updated_count: 0 },
-    records: { accounts, holdings, transactions, sources },
-    goals: normalizedGoals,
-    allocation: summary.allocation || fallbackAllocation(normalizedGoals),
-    categories: summary.categories || fallbackCategories(transactions, resolvedMonth),
-  };
-  try {
-    validateLedger(normalized);
-    return normalized;
   } catch (error) {
     throw new ApiError((error as Error).message, 502, "INCOMPLETE_LEDGER");
   }
@@ -480,7 +320,6 @@ export const api = {
     }),
   archiveAccount: (id: string, version: number) =>
     post<Account>(`/api/v1/accounts/${id}:archive`, { version }),
-  listSources: () => get<Collection<Source>>("/api/v1/sources"),
   saveSource: (body: Partial<Source> & { name: string }) =>
     post<Source>("/api/v1/sources", body),
   createHoldingImport: (body: { client_request_id: string; document_ids?: string[]; rows?: Array<Record<string, unknown>> }) =>

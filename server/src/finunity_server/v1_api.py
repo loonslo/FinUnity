@@ -20,8 +20,7 @@ from finunity_server.contracts import (
     DeleteResponse,
     EmailAuthRequest,
     EmailCodeRequest,
-    FundNavBatchRequest,
-    FxBatchRequest,
+    FxPair,
     GoalsRequest,
     HoldingImportCommitRequest,
     HoldingImportCreateRequest,
@@ -29,12 +28,10 @@ from finunity_server.contracts import (
     HoldingItem,
     HoldingsBatchRequest,
     MarketSyncRequest,
-    MetricsBatchRequest,
     PasswordLoginRequest,
     PasswordResetRequest,
     PreferencesRequest,
     ProfileRequest,
-    QuotesBatchRequest,
     RefreshRequest,
     ResolveRequest,
     SessionRequest,
@@ -341,6 +338,8 @@ def ledger_summary(db: SQLiteStore, user_id: str, month: str) -> dict[str, Any]:
     goals = snapshot.get(
         "goals",
         {
+            "risk_profile": "BALANCED",
+            "horizon": "LONG",
             "aggressive_pct": 30,
             "balanced_pct": 60,
             "defensive_pct": 10,
@@ -655,34 +654,6 @@ async def save_goals(
     except StoreConflict as exc:
         raise store_problem(exc) from exc
     return envelope(request, saved)
-
-
-@router.get("/api/v1/me/goals", response_model=SuccessEnvelope, tags=["web-user"])
-async def get_goals(
-    request: Request,
-    user_id: Annotated[str, Depends(require_user)],
-    db: Annotated[SQLiteStore, Depends(store)],
-) -> SuccessEnvelope:
-    current = db.setting(user_id, "goals") or {
-        "risk_profile": "BALANCED",
-        "horizon": "LONG",
-        "aggressive_pct": 30,
-        "balanced_pct": 60,
-        "defensive_pct": 10,
-        "version": 0,
-    }
-    return envelope(request, current)
-
-
-@router.get("/api/v1/sources", response_model=SuccessEnvelope, tags=["web-data"])
-async def list_sources(
-    request: Request,
-    user_id: Annotated[str, Depends(require_user)],
-    db: Annotated[SQLiteStore, Depends(store)],
-) -> SuccessEnvelope:
-    return envelope(
-        request, {"items": [public_source(x) for x in db.list_rows("sources", user_id)]}
-    )
 
 
 @router.post("/api/v1/sources", response_model=SuccessEnvelope, tags=["web-data"])
@@ -1021,23 +992,6 @@ async def archive_account(
     return envelope(request, saved)
 
 
-@router.get("/api/v1/holdings", response_model=SuccessEnvelope, tags=["web-data"])
-async def list_holdings(
-    request: Request,
-    user_id: Annotated[str, Depends(require_user)],
-    db: Annotated[SQLiteStore, Depends(store)],
-    account_id: str | None = None,
-) -> SuccessEnvelope:
-    return envelope(
-        request,
-        {
-            "items": [
-                public_holding(x) for x in db.list_rows("holdings", user_id, account_id=account_id)
-            ]
-        },
-    )
-
-
 @router.post("/api/v1/holdings:batch-upsert", response_model=SuccessEnvelope, tags=["web-data"])
 async def upsert_holdings(
     request: Request,
@@ -1089,24 +1043,6 @@ async def archive_holding(
     except (StoreConflict, NotFound) as exc:
         raise store_problem(exc) from exc
     return envelope(request, saved)
-
-
-@router.get("/api/v1/transactions", response_model=SuccessEnvelope, tags=["web-data"])
-async def list_transactions(
-    request: Request,
-    user_id: Annotated[str, Depends(require_user)],
-    db: Annotated[SQLiteStore, Depends(store)],
-    account_id: str | None = None,
-) -> SuccessEnvelope:
-    return envelope(
-        request,
-        {
-            "items": [
-                public_transaction(x)
-                for x in db.list_rows("transactions", user_id, account_id=account_id)
-            ]
-        },
-    )
 
 
 @router.post("/api/v1/transactions:batch-upsert", response_model=SuccessEnvelope, tags=["web-data"])
@@ -1276,7 +1212,7 @@ async def app_config(
                 "fund_nav": True,
                 "remote_ocr": settings.ocr_enabled,
                 "market_history": True,
-                "market_metrics": True,
+                "market_metrics": False,
             },
             "limits": {
                 "market_sync_instruments": 100,
@@ -1367,84 +1303,6 @@ async def resolve_instruments(
     return envelope(request, {"items": results}, partial=partial)
 
 
-def quote_items(
-    ids: list[str], data_provider: ReferenceDataProvider
-) -> tuple[list[dict[str, Any]], bool]:
-    items = []
-    partial = False
-    for instrument_id in ids:
-        quote = data_provider.quote(instrument_id)
-        if quote:
-            items.append(quote)
-        else:
-            partial = True
-            items.append(
-                {
-                    "instrument_id": instrument_id,
-                    "status": "NOT_FOUND",
-                    "last": None,
-                    "previous_close": None,
-                    "error": item_error("NOT_FOUND", "未找到行情"),
-                }
-            )
-    return items, partial
-
-
-@router.post(
-    "/api/v1/market/quotes/batch",
-    response_model=SuccessEnvelope,
-    dependencies=protected,
-    tags=["market"],
-)
-async def quotes_batch(
-    request: Request,
-    body: QuotesBatchRequest,
-    data_provider: Annotated[ReferenceDataProvider, Depends(provider)],
-) -> SuccessEnvelope:
-    items, partial = quote_items(body.instrument_ids, data_provider)
-    return envelope(request, {"items": items}, partial=partial)
-
-
-def nav_items(
-    body: FundNavBatchRequest, data_provider: ReferenceDataProvider
-) -> tuple[list[dict[str, Any]], bool]:
-    results = []
-    partial = False
-    for fund in body.funds:
-        code = fund.fund_code or (fund.instrument_id or "").removeprefix("CNFUND:")
-        nav = data_provider.nav(code)
-        if nav:
-            results.append({"client_ref": fund.client_ref, "status": "OK", **nav, "error": None})
-        else:
-            partial = True
-            results.append(
-                {
-                    "client_ref": fund.client_ref,
-                    "status": "NOT_FOUND",
-                    "instrument_id": fund.instrument_id,
-                    "fund_code": code,
-                    "unit_nav": None,
-                    "error": item_error("NOT_FOUND", "未找到基金净值"),
-                }
-            )
-    return results, partial
-
-
-@router.post(
-    "/api/v1/funds/nav/batch",
-    response_model=SuccessEnvelope,
-    dependencies=protected,
-    tags=["funds"],
-)
-async def funds_nav_batch(
-    request: Request,
-    body: FundNavBatchRequest,
-    data_provider: Annotated[ReferenceDataProvider, Depends(provider)],
-) -> SuccessEnvelope:
-    items, partial = nav_items(body, data_provider)
-    return envelope(request, {"items": items}, partial=partial)
-
-
 @router.get(
     "/api/v1/funds/{fund_code}",
     response_model=SuccessEnvelope,
@@ -1479,12 +1337,12 @@ async def fund_detail(
 
 
 def fx_items(
-    body: FxBatchRequest, data_provider: ReferenceDataProvider
+    pairs: list[FxPair], rate_type: str, data_provider: ReferenceDataProvider
 ) -> tuple[list[dict[str, Any]], bool]:
     results = []
     partial = False
-    for pair in body.pairs:
-        rate = data_provider.fx_rate(pair.base, pair.quote, body.rate_type)
+    for pair in pairs:
+        rate = data_provider.fx_rate(pair.base, pair.quote, rate_type)
         if rate:
             results.append({"client_ref": pair.client_ref, "status": "OK", **rate, "error": None})
         else:
@@ -1499,18 +1357,6 @@ def fx_items(
                 }
             )
     return results, partial
-
-
-@router.post(
-    "/api/v1/fx/rates/batch", response_model=SuccessEnvelope, dependencies=protected, tags=["fx"]
-)
-async def fx_batch(
-    request: Request,
-    body: FxBatchRequest,
-    data_provider: Annotated[ReferenceDataProvider, Depends(provider)],
-) -> SuccessEnvelope:
-    items, partial = fx_items(body, data_provider)
-    return envelope(request, {"items": items}, partial=partial)
 
 
 @router.post(
@@ -1532,6 +1378,7 @@ async def market_sync(
             request, cached["data"], warnings=cached["warnings"], partial=cached["partial"]
         )
     instruments = []
+    include = set(body.include)
     partial = False
     for requested in body.instruments:
         instrument = data_provider.instruments.get(requested.instrument_id or "")
@@ -1550,8 +1397,11 @@ async def market_sync(
                 }
             )
             continue
+        details = {}
         if instrument.type in {"FUND", "LOF"} and instrument.fund_code:
             value = data_provider.nav(instrument.fund_code)
+            if value is not None and "FUND_NAV_DETAILS" in include:
+                details["nav_details"] = value
             normalized = (
                 None
                 if value is None
@@ -1569,6 +1419,8 @@ async def market_sync(
             )
         else:
             quote = data_provider.quote(instrument.instrument_id)
+            if quote is not None and "QUOTE_DETAILS" in include:
+                details["quote_details"] = quote
             normalized = (
                 None
                 if quote is None
@@ -1603,10 +1455,10 @@ async def market_sync(
                     "instrument": instrument.public(),
                     "value": normalized,
                     "error": None,
+                    **details,
                 }
             )
-    fx_request = FxBatchRequest(pairs=body.fx_pairs, rate_type="MID")
-    rates, fx_partial = fx_items(fx_request, data_provider) if body.fx_pairs else ([], False)
+    rates, fx_partial = fx_items(body.fx_pairs, body.fx_rate_type, data_provider)
     partial = partial or fx_partial
     data = {"instruments": instruments, "fx_rates": rates}
     warnings = [{"code": "REFERENCE_DATA", "message": "当前使用内置联调数据，不可用于生产交易决策"}]
@@ -1910,61 +1762,6 @@ async def market_history(
             "next_cursor": None,
         },
     )
-
-
-@router.post(
-    "/api/v1/market/metrics/batch",
-    response_model=SuccessEnvelope,
-    dependencies=protected,
-    tags=["market"],
-)
-async def market_metrics(request: Request, body: MetricsBatchRequest) -> SuccessEnvelope:
-    items = []
-    partial = False
-    data_provider = provider(request)
-    for instrument_id in body.instrument_ids:
-        quote = data_provider.quote(instrument_id)
-        if not quote:
-            partial = True
-            items.append(
-                {
-                    "instrument_id": instrument_id,
-                    "status": "NOT_FOUND",
-                    "error": item_error("NOT_FOUND", "未找到指标"),
-                }
-            )
-        else:
-            items.append(
-                {
-                    "instrument_id": instrument_id,
-                    "status": "OK",
-                    "as_of": quote["source_time"],
-                    "pe_ttm": None,
-                    "pb": None,
-                    "dividend_yield": None,
-                    "market_price": quote["last"],
-                    "iopv_or_nav": None,
-                    "premium_rate": None,
-                    "purchase_status": None,
-                    "purchase_limit": None,
-                    "source": data_provider.source,
-                    "quality": "STALE",
-                    "warnings": [],
-                }
-            )
-    return envelope(request, {"items": items}, partial=partial)
-
-
-@router.get(
-    "/api/v1/corporate-actions",
-    response_model=SuccessEnvelope,
-    dependencies=protected,
-    tags=["market"],
-)
-async def corporate_actions(
-    request: Request, instrument_id: str, since: date, cursor: str | None = None
-) -> SuccessEnvelope:
-    return envelope(request, {"instrument_id": instrument_id, "items": [], "next_cursor": None})
 
 
 @router.get(

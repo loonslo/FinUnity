@@ -75,10 +75,18 @@ class ScreenshotImportRepository(private val context: Context) {
             )
         }
         val data = envelope.requireData()
+        val cleanup = NetworkModule.authorized { api ->
+            api.archiveOcrDocument(data.documentId)
+        }
+        if (!cleanup.requireData().deleted) {
+            throw IllegalStateException(
+                "[OCR_DELETE_FAILED] 专属服务未确认清理识别结果 (requestId=${cleanup.requestId})"
+            )
+        }
         if (data.rows.isEmpty()) {
             throw IllegalStateException("[OCR_NO_HOLDINGS] 专属服务未识别出持仓 (requestId=${envelope.requestId})")
         }
-        val parsed = data.rows.map { row ->
+        data.rows.map { row ->
             val quantity = row.quantity.strictPositive("quantity", row.rowId, envelope.requestId)
             val currentPrice = row.currentPrice.strictPositive("current_price", row.rowId, envelope.requestId)
             val marketValue = row.marketValue.strictPositive("market_value", row.rowId, envelope.requestId)
@@ -100,7 +108,7 @@ class ScreenshotImportRepository(private val context: Context) {
                 totalCost = totalCost,
                 currency = row.currency?.uppercase(Locale.ROOT).orEmpty(),
                 needsReview = reasons.isNotEmpty() || row.confidence < HIGH_CONFIDENCE,
-                rawText = row.rawText,
+                rawText = row.rawText.orEmpty(),
                 rawSecurityCode = row.securityCode?.raw.orEmpty(),
                 confidence = when {
                     row.confidence >= HIGH_CONFIDENCE -> OcrConfidence.HIGH
@@ -112,15 +120,6 @@ class ScreenshotImportRepository(private val context: Context) {
                 requestId = envelope.requestId
             )
         }
-        val deleteEnvelope = NetworkModule.authorized { api ->
-            api.deleteOcrDocument(data.documentId)
-        }
-        if (!deleteEnvelope.requireData().deleted) {
-            throw IllegalStateException(
-                "[OCR_DELETE_FAILED] 专属服务未确认删除图片 (requestId=${deleteEnvelope.requestId})"
-            )
-        }
-        parsed
     }
 
     private fun String?.strictPositive(field: String, rowId: String, requestId: String): Double {
